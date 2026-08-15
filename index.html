@@ -1,0 +1,550 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>In Ride - Web & Mobile App</title>
+  
+  <!-- PWA Manifest Support -->
+  <link rel="manifest" href="data:application/manifest+json,{
+    \"name\": \"In Ride\",
+    \"short_name\": \"InRide\",
+    \"start_url\": \".\",
+    \"display\": \"standalone\",
+    \"background_color\": \"#ffffff\",
+    \"theme_color\": \"#2563eb\"
+  }">
+  
+  <!-- Leaflet CSS for Maps -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+  
+  <!-- Firebase Scripts -->
+  <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-database.js"></script>
+
+  <style>
+    :root {
+      --primary-color: #2563eb;
+      --bg-color: #ffffff;
+      --text-color: #1e293b;
+    }
+
+    body {
+      margin: 0;
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+      background-color: var(--bg-color);
+      color: var(--text-color);
+      transition: all 0.3s ease;
+    }
+
+    /* Splash Screen */
+    #splash-screen {
+      position: fixed;
+      top: 0; left: 0; width: 100%; height: 100vh;
+      background: #0f172a;
+      color: white;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      z-index: 9999;
+      text-align: center;
+    }
+
+    .splash-logo {
+      font-size: 2.5rem;
+      font-weight: bold;
+      color: #38bdf8;
+      animation: pulse 1.5s infinite;
+    }
+
+    @keyframes pulse {
+      0%, 100% { transform: scale(1); }
+      50% { transform: scale(1.08); }
+    }
+
+    /* Layout Components */
+    .app-header {
+      background: var(--primary-color);
+      color: white;
+      padding: 12px 16px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.15);
+    }
+
+    .brand-title {
+      font-size: 1.4rem;
+      font-weight: bold;
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .container {
+      padding: 15px;
+      max-width: 600px;
+      margin: 0 auto;
+    }
+
+    .card {
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 12px;
+      padding: 16px;
+      margin-bottom: 15px;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.05);
+    }
+
+    .btn {
+      background: var(--primary-color);
+      color: white;
+      border: none;
+      padding: 10px 16px;
+      border-radius: 8px;
+      font-weight: 600;
+      cursor: pointer;
+      width: 100%;
+      margin-top: 8px;
+    }
+
+    .btn-secondary {
+      background: #64748b;
+    }
+
+    .btn-danger {
+      background: #ef4444;
+    }
+
+    .input-field {
+      width: 100%;
+      padding: 10px;
+      margin: 6px 0 12px 0;
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      box-sizing: border-box;
+    }
+
+    #map {
+      height: 250px;
+      width: 100%;
+      border-radius: 12px;
+      margin: 10px 0;
+    }
+
+    .hidden { display: none !important; }
+    
+    /* Notification Marquee */
+    .announcement {
+      background: #fef3c7;
+      color: #92400e;
+      padding: 8px;
+      font-size: 0.9rem;
+      border-radius: 6px;
+      margin-bottom: 10px;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Splash Screen -->
+  <div id="splash-screen">
+    <div class="splash-logo">IN RIDE</div>
+    <p style="margin-top: 10px; font-size: 0.9rem;">Development West Bengal Kolkata<br>Public Service Agency</p>
+    <small style="color: #94a3b8; margin-top: 15px;">Owner: Joy</small>
+  </div>
+
+  <!-- App Header -->
+  <header class="app-header">
+    <div class="brand-title" onclick="handleBrandClick()">IN RIDE</div>
+    <div>
+      <select id="mode-selector" onchange="switchMode(this.value)" style="padding: 5px; border-radius: 4px;">
+        <option value="customer">Customer Mode</option>
+        <option value="driver">Driver Mode</option>
+      </select>
+    </div>
+  </header>
+
+  <!-- Marquee Banner -->
+  <div class="container">
+    <div class="announcement">
+      <marquee id="promo-banner">Welcome to In Ride! Safe and fast rides across West Bengal.</marquee>
+    </div>
+
+    <!-- PWA Install Option -->
+    <button id="pwa-install-btn" class="btn btn-secondary hidden" onclick="installPWA()">Install Application App</button>
+
+    <!-- CUSTOMER PANEL -->
+    <div id="customer-panel">
+      <div class="card" id="customer-reg-card">
+        <h3>Customer Registration</h3>
+        <input type="text" id="cust-name" class="input-field" placeholder="Full Name">
+        <input type="tel" id="cust-phone" class="input-field" placeholder="Phone Number">
+        <button class="btn" onclick="registerCustomer()">Register & Lock Profile</button>
+      </div>
+
+      <div class="card hidden" id="booking-card">
+        <h3>Book Your Ride</h3>
+        <div id="map"></div>
+        <p><strong>Pickup Location:</strong> <span id="pickup-addr">Fetching GPRS...</span></p>
+
+        <label for="vehicle-select">Select Vehicle Type:</label>
+        <select id="vehicle-select" class="input-field">
+          <option value="bike">Bike (Normal Rate: ₹10/km)</option>
+          <option value="ebike">Electric Bike (₹7/km)</option>
+          <option value="toto">Toto (₹8/km)</option>
+          <option value="auto">Auto (₹11/km)</option>
+          <option value="car">Car (Four Wheeler - ₹17/km)</option>
+          <option value="lorry">Lorry (₹20/km)</option>
+          <option value="ambulance">Ambulance (₹30/km)</option>
+          <option value="parcel">Parcel Delivery (₹15/km)</option>
+        </select>
+
+        <input type="number" id="estimated-distance" class="input-field" placeholder="Distance in KM (Manual/Auto)">
+        <button class="btn" onclick="calculateFare()">Calculate Fare</button>
+
+        <div id="fare-details" class="hidden" style="margin-top: 15px; padding: 10px; background: #e0f2fe; border-radius: 8px;">
+          <h4>Estimated Fare: ₹<span id="fare-amount">0</span></h4>
+          <button class="btn" onclick="confirmBooking()">Confirm Booking</button>
+        </div>
+      </div>
+
+      <div class="card hidden" id="ride-status-card">
+        <h3>Ride Status</h3>
+        <p id="ride-search-status">Searching for nearby drivers...</p>
+        <div id="driver-info-display" class="hidden">
+          <h4>Driver Details Assigned:</h4>
+          <p><strong>Name:</strong> <span id="assigned-driver-name"></span></p>
+          <p><strong>Phone:</strong> <span id="assigned-driver-phone"></span></p>
+          <p><strong>OTP for Driver:</strong> <span id="ride-otp-display" style="font-size: 1.2rem; color: #d97706; font-weight: bold;"></span></p>
+        </div>
+      </div>
+    </div>
+
+    <!-- DRIVER PANEL -->
+    <div id="driver-panel" class="hidden">
+      <div class="card" id="driver-reg-card">
+        <h3>Driver Registration</h3>
+        <input type="text" id="drv-name" class="input-field" placeholder="Full Name">
+        <input type="tel" id="drv-phone" class="input-field" placeholder="Phone Number">
+        <input type="text" id="drv-vehicle-num" class="input-field" placeholder="Vehicle Number">
+        <label>Upload Documents (Compresses automatically):</label>
+        <input type="file" id="drv-photo" class="input-field" accept="image/*">
+        <button class="btn" onclick="registerDriver()">Submit for Approval</button>
+      </div>
+
+      <div class="card hidden" id="driver-subscription-card">
+        <h3>Subscription Plan Required</h3>
+        <p>Pay ₹5 for 12 Hours to accept rides.</p>
+        <p>UPI ID: <strong id="admin-upi-id">company@upi</strong></p>
+        <label>Upload Payment Screenshot:</label>
+        <input type="file" id="sub-screenshot" class="input-field" accept="image/*">
+        <button class="btn" onclick="submitSubscription()">Submit Payment Screenshot</button>
+      </div>
+
+      <div class="card hidden" id="driver-dashboard">
+        <h3>Driver Active Panel</h3>
+        <div id="incoming-rides">
+          <p>Waiting for new ride requests...</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- ADMIN PANEL (Protected) -->
+    <div id="admin-panel" class="hidden">
+      <div class="card" style="border-color: #ef4444;">
+        <h3>Admin Management Panel</h3>
+        <div style="margin-bottom: 10px;">
+          <label>Theme Color Selection:</label>
+          <select class="input-field" onchange="changeThemeColor(this.value)">
+            <option value="#2563eb">Blue</option>
+            <option value="#16a34a">Green</option>
+            <option value="#dc2626">Red</option>
+            <option value="#9333ea">Purple</option>
+            <option value="#0891b2">Cyan</option>
+            <option value="#d97706">Amber</option>
+            <option value="#0f172a">Dark Slate</option>
+          </select>
+        </div>
+
+        <h4>Driver Approvals</h4>
+        <div id="pending-drivers-list">No pending approvals.</div>
+
+        <h4 style="margin-top: 15px;">Active Drivers & Control</h4>
+        <div id="active-drivers-list">Loading...</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Leaflet JS -->
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+  <script>
+    // 1. Firebase Initialization
+    const firebaseConfig = {
+      apiKey: "AIzaSyDb6B5ApA4W-wwk9tuoyl2rBkxpUideN2s",
+      authDomain: "business-mart-ce95b.firebaseapp.com",
+      databaseURL: "https://business-mart-ce95b-default-rtdb.firebaseio.com",
+      projectId: "business-mart-ce95b",
+      storageBucket: "business-mart-ce95b.firebasestorage.app",
+      messagingSenderId: "170861890839",
+      appId: "1:170861890839:web:a4b5f76880e451f4533b52",
+      measurementId: "G-MPWRDJSKY0"
+    };
+    firebase.initializeApp(firebaseConfig);
+    const db = firebase.database();
+
+    // Rates Base Setup
+    const baseRates = {
+      bike: 10, ebike: 7, toto: 8, auto: 11, car: 17, lorry: 20, ambulance: 30, parcel: 15
+    };
+
+    let brandClickCount = 0;
+    let map, userMarker;
+    let deferredPrompt;
+
+    // Splash Screen & Voice Greeting
+    window.addEventListener('load', () => {
+      speakAudio("Welcome to West Bengal Public Service Agency. Owner Joy.", "en-US");
+      setTimeout(() => {
+        document.getElementById('splash-screen').style.display = 'none';
+        initMap();
+      }, 5000);
+    });
+
+    // PWA Support
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      deferredPrompt = e;
+      document.getElementById('pwa-install-btn').classList.remove('hidden');
+    });
+
+    function installPWA() {
+      if (deferredPrompt) {
+        deferredPrompt.prompt();
+        deferredPrompt.userChoice.then(() => {
+          deferredPrompt = null;
+          document.getElementById('pwa-install-btn').classList.add('hidden');
+        });
+      }
+    }
+
+    // Voice Speech Utility (Bengali / Hindi Support)
+    function speakAudio(text, lang = 'bn-IN') {
+      if ('speechSynthesis' in window) {
+        const utterance = new SpeechSynthesisUtterance(text);
+        utterance.lang = lang;
+        window.speechSynthesis.speak(utterance);
+      }
+    }
+
+    // Hidden Admin Unlock Logic
+    function handleBrandClick() {
+      brandClickCount++;
+      if (brandClickCount === 3) {
+        const password = prompt("Enter Admin Secret Passcode:");
+        if (password === "78764825500") {
+          alert("Admin Panel Unlocked Successfully.");
+          switchMode('admin');
+        } else {
+          alert("Incorrect Password!");
+        }
+        brandClickCount = 0;
+      }
+    }
+
+    // Dynamic Mode Switcher
+    function switchMode(mode) {
+      document.getElementById('customer-panel').classList.add('hidden');
+      document.getElementById('driver-panel').classList.add('hidden');
+      document.getElementById('admin-panel').classList.add('hidden');
+
+      if (mode === 'customer') document.getElementById('customer-panel').classList.remove('hidden');
+      if (mode === 'driver') document.getElementById('driver-panel').classList.remove('hidden');
+      if (mode === 'admin') {
+        document.getElementById('admin-panel').classList.remove('hidden');
+        loadAdminData();
+      }
+    }
+
+    // Leaflet GPRS Map Setup
+    function initMap() {
+      map = L.map('map').setView([22.5726, 88.3639], 13); // Kolkata Default
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(map);
+
+      if (navigator.geolocation) {
+        navigator.geolocation.getCurrentPosition((pos) => {
+          const lat = pos.coords.latitude;
+          const lng = pos.coords.longitude;
+          map.setView([lat, lng], 15);
+          userMarker = L.marker([lat, lng]).addTo(map).bindPopup("Your Location").openPopup();
+          document.getElementById('pickup-addr').innerText = `Lat: ${lat.toFixed(4)}, Lng: ${lng.toFixed(4)}`;
+        });
+      }
+    }
+
+    // Image Compressor Function
+    function compressImage(file, callback) {
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        const img = new Image();
+        img.onload = () => {
+          const canvas = document.createElement('canvas');
+          const ctx = canvas.getContext('2d');
+          canvas.width = 300;
+          canvas.height = 300 * (img.height / img.width);
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          callback(canvas.toDataURL('image/jpeg', 0.7));
+        };
+        img.src = e.target.result;
+      };
+      reader.readAsDataURL(file);
+    }
+
+    // Customer Registration
+    function registerCustomer() {
+      const name = document.getElementById('cust-name').value;
+      const phone = document.getElementById('cust-phone').value;
+      if (!name || !phone) return alert("Fill all fields!");
+
+      localStorage.setItem('inride_cust', JSON.stringify({ name, phone }));
+      document.getElementById('customer-reg-card').classList.add('hidden');
+      document.getElementById('booking-card').classList.remove('hidden');
+    }
+
+    // Calculate Fare Logic
+    function calculateFare() {
+      const type = document.getElementById('vehicle-select').value;
+      const km = parseFloat(document.getElementById('estimated-distance').value) || 1;
+      let total = 0;
+
+      if (km <= 1) total = 20;
+      else if (km <= 3) total = 25;
+      else {
+        total = 25 + ((km - 3) * baseRates[type]);
+      }
+
+      document.getElementById('fare-amount').innerText = total.toFixed(0);
+      document.getElementById('fare-details').classList.remove('hidden');
+      speakAudio(`ভাড়া আনুমানিক ${total.toFixed(0)} টাকা`, 'bn-IN');
+    }
+
+    // Confirm Booking Function
+    function confirmBooking() {
+      const cust = JSON.parse(localStorage.getItem('inride_cust'));
+      const otp = Math.floor(1000 + Math.random() * 9000);
+      const bookingData = {
+        customerName: cust.name,
+        customerPhone: cust.phone,
+        vehicle: document.getElementById('vehicle-select').value,
+        fare: document.getElementById('fare-amount').innerText,
+        otp: otp,
+        status: "pending",
+        timestamp: Date.now()
+      };
+
+      const newRef = db.ref('bookings').push();
+      newRef.set(bookingData);
+
+      document.getElementById('booking-card').classList.add('hidden');
+      document.getElementById('ride-status-card').classList.remove('hidden');
+      document.getElementById('ride-otp-display').innerText = otp;
+
+      speakAudio("ড্রাইভার খোঁজা হচ্ছে", "bn-IN");
+
+      // Listen for Driver Acceptance
+      newRef.on('value', (snapshot) => {
+        const data = snapshot.val();
+        if (data && data.status === "accepted") {
+          document.getElementById('ride-search-status').innerText = "Driver Assigned!";
+          document.getElementById('driver-info-display').classList.remove('hidden');
+          document.getElementById('assigned-driver-name').innerText = data.driverName;
+          document.getElementById('assigned-driver-phone').innerText = data.driverPhone;
+          speakAudio("ড্রাইভার বুকিং এক্সেপ্ট করেছে", "bn-IN");
+        }
+      });
+    }
+
+    // Driver Registration Function
+    function registerDriver() {
+      const name = document.getElementById('drv-name').value;
+      const phone = document.getElementById('drv-phone').value;
+      const vNum = document.getElementById('drv-vehicle-num').value;
+      const photoFile = document.getElementById('drv-photo').files[0];
+
+      if (!name || !phone || !vNum || !photoFile) return alert("Fill all details");
+
+      compressImage(photoFile, (compressedBase64) => {
+        const driverData = {
+          name, phone, vNum, photo: compressedBase64, status: "pending", subscription: false
+        };
+        db.ref('drivers/' + phone).set(driverData);
+        alert("Driver registration submitted! Awaiting Admin Approval.");
+        document.getElementById('driver-reg-card').classList.add('hidden');
+        document.getElementById('driver-subscription-card').classList.remove('hidden');
+      });
+    }
+
+    // Submit Driver Subscription Payment
+    function submitSubscription() {
+      const screenshot = document.getElementById('sub-screenshot').files[0];
+      if (!screenshot) return alert("Please upload screenshot!");
+
+      compressImage(screenshot, (imgBase64) => {
+        db.ref('subscriptions').push({
+          timestamp: Date.now(),
+          image: imgBase64,
+          status: "pending"
+        });
+        alert("Screenshot uploaded. Awaiting Admin verification (Valid within 2 hours).");
+      });
+    }
+
+    // Admin Panel Data Sync
+    function loadAdminData() {
+      db.ref('drivers').on('value', (snapshot) => {
+        const pendingContainer = document.getElementById('pending-drivers-list');
+        const activeContainer = document.getElementById('active-drivers-list');
+        pendingContainer.innerHTML = '';
+        activeContainer.innerHTML = '';
+
+        snapshot.forEach((child) => {
+          const drv = child.val();
+          const item = document.createElement('div');
+          item.style.padding = "8px";
+          item.style.borderBottom = "1px solid #ccc";
+
+          if (drv.status === "pending") {
+            item.innerHTML = `
+              <p><strong>${drv.name}</strong> (${drv.phone}) - ${drv.vNum}</p>
+              <button class="btn" onclick="approveDriver('${drv.phone}')">Approve Driver</button>
+            `;
+            pendingContainer.appendChild(item);
+          } else {
+            item.innerHTML = `
+              <p><strong>${drv.name}</strong> (${drv.phone}) | Status: ${drv.status}</p>
+              <button class="btn btn-danger" onclick="deleteDriver('${drv.phone}')">Delete/Suspend</button>
+            `;
+            activeContainer.appendChild(item);
+          }
+        });
+      });
+    }
+
+    function approveDriver(phone) {
+      db.ref('drivers/' + phone).update({ status: "approved", subscription: true });
+      alert("Driver Approved!");
+    }
+
+    function deleteDriver(phone) {
+      db.ref('drivers/' + phone).remove();
+      alert("Driver Status Updated!");
+    }
+
+    // Admin Theme Color Changer
+    function changeThemeColor(color) {
+      document.documentElement.style.setProperty('--primary-color', color);
+    }
+  </script>
+</body>
+</html>
